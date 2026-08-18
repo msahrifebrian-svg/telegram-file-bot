@@ -1,8 +1,7 @@
 import os
+import json
 
-from google.auth.transport.requests import Request
-from google.oauth2.credentials import Credentials
-from google_auth_oauthlib.flow import InstalledAppFlow
+from google.oauth2 import service_account
 
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaFileUpload
@@ -14,34 +13,30 @@ SCOPES = [
 
 
 def get_drive_service():
-    creds = None
+    credentials_json = os.getenv("GOOGLE_SERVICE_ACCOUNT")
 
-    if os.path.exists("token.json"):
-        creds = Credentials.from_authorized_user_file(
-            "token.json",
-            SCOPES
+    if not credentials_json:
+        raise ValueError(
+            "GOOGLE_SERVICE_ACCOUNT belum diatur di Railway Variables"
         )
 
-    if not creds or not creds.valid:
+    try:
+        service_account_info = json.loads(credentials_json)
 
-        if creds and creds.expired and creds.refresh_token:
-            creds.refresh(Request())
+    except json.JSONDecodeError as e:
+        raise ValueError(
+            "GOOGLE_SERVICE_ACCOUNT bukan JSON yang valid"
+        ) from e
 
-        else:
-            flow = InstalledAppFlow.from_client_secrets_file(
-                "credentials.json",
-                SCOPES
-            )
-
-            creds = flow.run_local_server(port=0)
-
-        with open("token.json", "w") as token:
-            token.write(creds.to_json())
+    credentials = service_account.Credentials.from_service_account_info(
+        service_account_info,
+        scopes=SCOPES
+    )
 
     service = build(
         "drive",
         "v3",
-        credentials=creds
+        credentials=credentials
     )
 
     return service
