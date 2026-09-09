@@ -1,7 +1,8 @@
 import os
 import json
 
-from google.oauth2 import service_account
+from google.oauth2.credentials import Credentials
+from google.auth.transport.requests import Request
 
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaFileUpload
@@ -13,36 +14,97 @@ SCOPES = [
 
 
 def get_drive_service():
-    credentials_json = os.getenv("GOOGLE_SERVICE_ACCOUNT")
+    """
+    Membuat koneksi Google Drive menggunakan OAuth 2.0 user account.
 
-    if not credentials_json:
-        raise ValueError(
-            "GOOGLE_SERVICE_ACCOUNT belum diatur di Railway Variables"
+    Railway:
+        GOOGLE_TOKEN = isi lengkap token.json
+
+    Local:
+        token.json berada di folder project.
+    """
+
+    creds = None
+
+    # =========================================================
+    # 1. Railway - ambil token dari Environment Variable
+    # =========================================================
+
+    token_json = os.getenv("GOOGLE_TOKEN")
+
+    if token_json:
+
+        try:
+            token_info = json.loads(token_json)
+
+            creds = Credentials.from_authorized_user_info(
+                token_info,
+                SCOPES
+            )
+
+        except json.JSONDecodeError as e:
+
+            raise ValueError(
+                "GOOGLE_TOKEN bukan JSON yang valid"
+            ) from e
+
+    # =========================================================
+    # 2. Local - gunakan token.json
+    # =========================================================
+
+    elif os.path.exists("token.json"):
+
+        creds = Credentials.from_authorized_user_file(
+            "token.json",
+            SCOPES
         )
 
-    try:
-        service_account_info = json.loads(credentials_json)
+    # =========================================================
+    # 3. Tidak ditemukan token
+    # =========================================================
 
-    except json.JSONDecodeError as e:
+    else:
+
         raise ValueError(
-            "GOOGLE_SERVICE_ACCOUNT bukan JSON yang valid"
-        ) from e
+            "Token OAuth tidak ditemukan. "
+            "Pastikan token.json tersedia atau "
+            "GOOGLE_TOKEN sudah diatur di Railway Variables."
+        )
 
-    credentials = service_account.Credentials.from_service_account_info(
-        service_account_info,
-        scopes=SCOPES
-    )
+    # =========================================================
+    # 4. Refresh access token jika sudah expired
+    # =========================================================
+
+    if creds.expired and creds.refresh_token:
+
+        creds.refresh(Request())
+
+    # =========================================================
+    # 5. Pastikan credential valid
+    # =========================================================
+
+    if not creds.valid:
+
+        raise ValueError(
+            "Google OAuth credential tidak valid. "
+            "Silakan buat/login ulang OAuth token."
+        )
+
+    # =========================================================
+    # 6. Buat Google Drive service
+    # =========================================================
 
     service = build(
         "drive",
         "v3",
-        credentials=credentials
+        credentials=creds
     )
 
     return service
 
 
 def create_folder(service, folder_name):
+
     metadata = {
         "name": folder_name,
         "mimeType": "application/vnd.google-apps.folder"
@@ -57,6 +119,7 @@ def create_folder(service, folder_name):
 
 
 def find_folder(service, folder_name):
+
     query = (
         f"name = '{folder_name}' "
         "and mimeType = 'application/vnd.google-apps.folder' "
@@ -75,6 +138,7 @@ def find_folder(service, folder_name):
         return folders[0]
 
     return None
+
 
 def get_or_create_folder(service, folder_name, parent_id):
     """
@@ -113,6 +177,7 @@ def get_or_create_folder(service, folder_name, parent_id):
 
     return folder
 
+
 def upload_file(service, file_path, file_name, folder_id):
 
     metadata = {
@@ -133,7 +198,12 @@ def upload_file(service, file_path, file_name, folder_id):
 
     return file
 
-def list_files_by_categories(service, parent_folder_id, categories):
+
+def list_files_by_categories(
+    service,
+    parent_folder_id,
+    categories
+):
 
     """
     Mengambil semua file dari folder kategori
@@ -186,12 +256,14 @@ def list_files_by_categories(service, parent_folder_id, categories):
 
     return all_files
 
+
 def search_files_by_categories(
     service,
     parent_folder_id,
     categories,
     keyword
 ):
+
     """
     Mencari file berdasarkan nama
     di semua folder kategori.
@@ -249,6 +321,7 @@ def search_files_by_categories(
 
     return all_files
 
+
 def rename_file(service, file_id, new_name):
 
     metadata = {
@@ -263,6 +336,7 @@ def rename_file(service, file_id, new_name):
 
     return result
 
+
 def delete_file(service, file_id):
 
     service.files().delete(
@@ -270,6 +344,7 @@ def delete_file(service, file_id):
     ).execute()
 
     return True
+
 
 if __name__ == "__main__":
 
@@ -282,9 +357,11 @@ if __name__ == "__main__":
     )
 
     if main_folder:
+
         print("Folder utama sudah ada.")
 
     else:
+
         main_folder = create_folder(
             service,
             "Telegram Bot"
